@@ -1,0 +1,77 @@
+import pandas as pd
+from datetime import datetime
+
+def analiz_motorunu_calistir(excel_dosya_yolu):
+    # 1. Veriyi Oku (Gerçek sitenizde bu kodu excel yüklendiğinde çalıştıracağız)
+    df = pd.read_excel(excel_dosya_yolu)
+    
+    # İşlem kolaylığı için Çince sütun isimlerini İngilizce/Türkçe mantığına çeviriyoruz
+    df.rename(columns={
+        '显示ID': 'User_ID',
+        '商品名称': 'Product_Name',
+        '商品类型': 'Product_Type',
+        '商品价格': 'Price',
+        '支付时间': 'Payment_Time'
+    }, inplace=True)
+
+    # Tarih sütununu Pandas'ın anlayacağı 'Datetime' formatına çevir
+    df['Payment_Time'] = pd.to_datetime(df['Payment_Time'])
+    
+    print("--- 📊 YÖNETİCİ ÖZETİ ---")
+    
+    # 2. En Çok ve En Az Yükleme Yapan Kullanıcılar
+    kullanici_harcamalari = df.groupby('User_ID')['Price'].sum().sort_values()
+    
+    en_az_h_id = kullanici_harcamalari.index[0]
+    en_az_h_tutar = kullanici_harcamalari.iloc[0]
+    en_cok_h_id = kullanici_harcamalari.index[-1]
+    en_cok_h_tutar = kullanici_harcamalari.iloc[-1]
+    
+    print(f"🥇 Günün Yıldızı (Balina): ID {en_cok_h_id} | Toplam Harcama: ${en_cok_h_tutar:.2f}")
+    print(f"📉 Uyarı Veren (En Az): ID {en_az_h_id} | Toplam Harcama: ${en_az_h_tutar:.2f}\n")
+
+    # 3. Haftalık ve Paket (Gold/Gems) Bazında Kırılım
+    # Ödeme zamanından yıl ve hafta numarasını (Örn: 2026-W09) çıkarıyoruz
+    df['Hafta'] = df['Payment_Time'].dt.strftime('%Y-W%V')
+    haftalik_krilim = df.groupby(['Hafta', 'Product_Type'])['Price'].sum().reset_index()
+    
+    print("--- 📦 HAFTALIK PAKET SATIŞ PERFORMANSI ---")
+    for hafta in haftalik_krilim['Hafta'].unique():
+        print(f"\nHafta: {hafta}")
+        hafta_verisi = haftalik_krilim[haftalik_krilim['Hafta'] == hafta]
+        for index, row in hafta_verisi.iterrows():
+            print(f" - {row['Product_Type']}: ${row['Price']:.2f}")
+            
+    # 4. Yapay Zeka Tabanlı Pazarlama ve Kampanya Önerileri (Segmentasyon)
+    print("\n--- 💡 OTOMATİK KAMPANYA VE RİSK ÖNERİLERİ ---")
+    
+    # Her kullanıcı için işlem sayısı ve toplam harcamayı bulalım
+    kullanici_istatistikleri = df.groupby('User_ID').agg(
+        Toplam_Harcama=('Price', 'sum'),
+        Islem_Sayisi=('Price', 'count'),
+        Favori_Urun=('Product_Type', lambda x: x.mode()[0]) # En çok aldığı ürün (Gold veya Gems)
+    ).reset_index()
+
+    harcama_ortalamasi = kullanici_istatistikleri['Toplam_Harcama'].mean()
+
+    for index, user in kullanici_istatistikleri.iterrows():
+        user_id = user['User_ID']
+        harcama = user['Toplam_Harcama']
+        islem = user['Islem_Sayisi']
+        favori = user['Favori_Urun']
+        
+        # Kural 1: VIP (Balina) Tespiti
+        if harcama > (harcama_ortalamasi * 2):
+            print(f"⭐ [VIP Kullanıcı - ID {user_id}]: {harcama:.2f}$ harcamış. Öneri: Bu kullanıcıya indirim değil, statü satın. Özel parti odası veya VIP rozet tanımlayın.")
+            
+        # Kural 2: Yüksek İşlem Hacmi (Çok sık küçük alımlar)
+        elif islem > 5 and harcama < harcama_ortalamasi:
+            print(f"🔄 [Sık İşlem Yapan - ID {user_id}]: Sürekli küçük paket alıyor. Öneri: Bir üst seviye paketi (Upsell) denemesi için 'Bir alana bir bedava' teklifi sunun.")
+            
+        # Kural 3: Uyuyan Kullanıcı (Düşük Harcama)
+        elif harcama < (harcama_ortalamasi * 0.2):
+            zaman_farki = (df['Payment_Time'].max() - df[df['User_ID'] == user_id]['Payment_Time'].max()).days
+            print(f"⚠️ [Kayıp Riski - ID {user_id}]: Sadece {harcama:.2f}$ harcamış. En son {zaman_farki} gün önce işlem yapmış. Öneri: Geri kazanım için %50 indirimli {favori} paketi push bildirimi atın.")
+
+# Kullanım Örneği (Gerçekte dosya adı buraya gelecek):
+# analiz_motorunu_calistir("odeme_kayitlari_2026_02_24.xlsx")
